@@ -992,7 +992,9 @@ def build_dps_xml(config: dict, dados: dict, ndps: int, cliente: dict) -> tuple:
     ndps_str  = str(ndps).zfill(15)        # Id XML: 45 chars fixos
     ndps_elem = str(ndps)                   # <nDPS>: sem zeros à esquerda (pattern [1-9][0-9]{0,14})
     dps_id    = f"DPS{cloc}2{cnpj}{serie}{ndps_str}"
-    dhEmi    = datetime.now(timezone.utc).astimezone().strftime("%Y-%m-%dT%H:%M:%S") + "-03:00"
+    # Recuado 60 s: com o relógio local adiantado em relação ao servidor, a
+    # Sefin rejeita a DPS com E0008 (dhEmi posterior ao processamento).
+    dhEmi    = (datetime.now(timezone.utc).astimezone() - timedelta(seconds=60)).strftime("%Y-%m-%dT%H:%M:%S") + "-03:00"
     vServ    = f"{dados['vBRL']:.2f}"
     vMoeda   = f"{dados['vUSD']:.2f}"
     toma_xml = _toma_xml(cliente)
@@ -1257,8 +1259,9 @@ def enviar_notas_contabilidade(config, secrets, notas, correcao=False):
                 "Reenvio de correção exige XML+PDF em todas as notas, mas o PDF "
                 f"está ausente para: {faltando}. Baixe o DANFSE antes de reenviar."
             )
-    # Usa a competência da primeira nota (assume-se que é um lote do mesmo período).
-    mes_fmt = notas[0]["dados"]["dCompet"][:7].replace("-", "/")
+    # Lote de vários meses (ex.: reenvio de correção) vira "2026/06 a 2026/10".
+    meses   = sorted({n["dados"]["dCompet"][:7].replace("-", "/") for n in notas})
+    mes_fmt = meses[0] if len(meses) == 1 else f"{meses[0]} a {meses[-1]}"
     nomes   = [n["cliente"]["xNome"] for n in notas]
 
     razao_social = config.get("razao_social", "")
@@ -1294,7 +1297,7 @@ def enviar_notas_contabilidade(config, secrets, notas, correcao=False):
             )
         corpo = (
             f"Olá,\n\nSeguem {len(notas)} NFS-e referentes aos pagamentos "
-            f"recebidos na competência {mes_fmt}:\n\n"
+            f"recebidos {'na competência' if len(meses) == 1 else 'nas competências de'} {mes_fmt}:\n\n"
             + "\n".join(linhas)
             + f"\n\nTotal: R$ {_fmt_br(tot_brl)} (US$ {_fmt_br(tot_usd)}).\n"
         )
